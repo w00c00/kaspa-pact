@@ -1,0 +1,90 @@
+pragma silverscript ^0.1.0;
+
+contract EscrowTrade(pubkey buyerPubKey, pubkey sellerPubKey, int buyerAmount, int sellerAmount, int timeoutTimestamp) {
+ int phase = 0;
+ byte[33] buyerKey = byte[33](buyerPubKey);
+ byte[33] sellerKey = byte[33](sellerPubKey);
+ int lockedBuyerAmount = buyerAmount;
+ int lockedSellerAmount = sellerAmount;
+ int deadline = timeoutTimestamp;
+
+ function equalBytes33(byte[33] a, byte[33] b): bool {
+ int i = 0;
+ bool eq = true;
+ loop (33) : i {
+ if (a[i] != b[i]) {
+ eq = false;
+ }
+ i = i + 1;
+ }
+ return eq;
+ }
+
+ function equalPubKey(pubkey a, pubkey b): bool {
+ return equalBytes33(byte[33](a), byte[33](b));
+ }
+
+ entrypoint function progress(sig buyerSig, sig sellerSig) {
+ require(equalBytes33(buyerKey, byte[33](buyerPubKey)));
+ require(equalBytes33(sellerKey, byte[33](sellerPubKey)));
+ require(lockedBuyerAmount == buyerAmount);
+ require(lockedSellerAmount == sellerAmount);
+
+ if (phase == 0) {
+ require(equalPubKey(tx.signatory, buyerPubKey));
+ require(checkSig(buyerSig, buyerPubKey));
+
+ byte[34] sellerSPK = new ScriptPubKeyP2PK(sellerPubKey);
+ require(tx.outputs[this.activeInputIndex].value == buyerAmount + sellerAmount);
+ require(tx.outputs[this.activeInputIndex].scriptPubKey == byte[](sellerSPK));
+
+ phase = 1;
+ validateOutputState(this.activeInputIndex, {
+ phase: phase,
+ buyerKey: buyerKey,
+ sellerKey: sellerKey,
+ lockedBuyerAmount: lockedBuyerAmount,
+ lockedSellerAmount: lockedSellerAmount,
+ deadline: deadline
+ });
+ } else if (phase == 1) {
+ require(equalPubKey(tx.signatory, sellerPubKey));
+ require(checkSig(sellerSig, sellerPubKey));
+
+ byte[34] sellerSPK = new ScriptPubKeyP2PK(sellerPubKey);
+ require(tx.outputs[this.activeInputIndex].value == buyerAmount + sellerAmount);
+ require(tx.outputs[this.activeInputIndex].scriptPubKey == byte[](sellerSPK));
+
+ phase = 1;
+ validateOutputState(this.activeInputIndex, {
+ phase: phase,
+ buyerKey: buyerKey,
+ sellerKey: sellerKey,
+ lockedBuyerAmount: lockedBuyerAmount,
+ lockedSellerAmount: lockedSellerAmount,
+ deadline: deadline
+ });
+ } else if (phase == 2) {
+ require(tx.time >= deadline);
+ require(equalPubKey(tx.signatory, buyerPubKey) || equalPubKey(tx.signatory, sellerPubKey));
+ require(checkSig(buyerSig, buyerPubKey) || checkSig(sellerSig, sellerPubKey));
+ require(equalPubKey(tx.signatory, buyerPubKey) ? checkSig(buyerSig, buyerPubKey) : checkSig(sellerSig, sellerPubKey));
+
+ byte[34] buyerSPK = new ScriptPubKeyP2PK(buyerPubKey);
+ require(tx.outputs[this.activeInputIndex].value == buyerAmount + sellerAmount);
+ require(tx.outputs[this.activeInputIndex].scriptPubKey == byte[](buyerSPK));
+
+ phase = 2;
+ validateOutputState(this.activeInputIndex, {
+ phase: phase,
+ buyerKey: buyerKey,
+ sellerKey: sellerKey,
+ lockedBuyerAmount: lockedBuyerAmount,
+ lockedSellerAmount: lockedSellerAmount,
+ deadline: deadline
+ });
+ } else {
+ require(false);
+ }
+ }
+}

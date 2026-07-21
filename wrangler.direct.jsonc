@@ -1,0 +1,40 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "silverforge",
+  "main": "dist/server/index.js",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": true,
+  "no_bundle": true,
+  "vars": {
+    "KASCOV_BASE_URL": "https://kascov.io"
+  },
+  "routes": [
+    {
+      "pattern": "cov.w00c00.cyou",
+      "zone_name": "w00c00.cyou",
+      "custom_domain": true
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "silverforge-rooms",
+      "database_id": "5baf9312-3647-40f5-8766-6595a357d21c",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "assets": {
+    "directory": "dist/client"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "rules": [
+    {
+      "type": "ESModule",
+      "globs": ["**/*.js", "**/*.mjs"]
+    }
+  ]
+}

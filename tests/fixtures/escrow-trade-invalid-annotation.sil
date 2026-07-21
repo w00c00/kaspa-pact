@@ -1,0 +1,73 @@
+pragma silverscript ^0.1.0;
+
+contract EscrowTrade(byte[] buyerPubKey, byte[] sellerPubKey, int amount, int deadline) {
+ int state = 0;
+ int savedAmount = amount;
+ int savedDeadline = deadline;
+ int expiry = 0;
+
+ byte[34] buyerSPK = new ScriptPubKeyP2PK(buyerPubKey);
+ byte[34] sellerSPK = new ScriptPubKeyP2PK(sellerPubKey);
+
+ function keysValid() : bool {
+ if (buyerPubKey == sellerPubKey) {
+ return false;
+ }
+ return true;
+ }
+
+ function baseValid() : bool {
+ if (amount <= 0) {
+ return false;
+ }
+ if (!keysValid()) {
+ return false;
+ }
+ if (deadline <= 0) {
+ return false;
+ }
+ return true;
+ }
+
+ #[covenant(sig)]
+ entrypoint function init(sig buyerSig) {
+ require(baseValid());
+ require(state == 0);
+ require(checkSig(buyerSig, buyerPubKey));
+ require(tx.inputs[this.activeInputIndex].value == amount);
+ require(tx.outputs[0].value == amount);
+ require(tx.outputs[0].scriptPubKey == this.activeInputScriptPubKey);
+ require(tx.outputs[1].value == amount);
+
+ state = 1;
+ expiry = deadline;
+ require(validateOutputStateWithTemplate(1, state, amount, savedDeadline, this));
+ }
+
+ entrypoint function confirm(sig buyerSig) {
+ require(baseValid());
+ require(state == 1);
+ require(checkSig(buyerSig, buyerPubKey));
+ require(tx.outputs[0].value == amount);
+ require(tx.outputs[0].scriptPubKey == sellerSPK);
+ require(tx.outputs[1].value == amount);
+ require(tx.outputs[1].scriptPubKey == this.activeInputScriptPubKey);
+
+ state = 2;
+ require(validateOutputStateWithTemplate(1, state, amount, savedDeadline, this));
+ }
+
+ entrypoint function refund(sig anySig) {
+ require(baseValid());
+ require(state == 1);
+ require(tx.time >= deadline);
+ require(checkSig(anySig, buyerPubKey) || checkSig(anySig, sellerPubKey));
+ require(tx.outputs[0].value == amount);
+ require(tx.outputs[0].scriptPubKey == buyerSPK);
+ require(tx.outputs[1].value == amount);
+ require(tx.outputs[1].scriptPubKey == this.activeInputScriptPubKey);
+
+ state = 3;
+ require(validateOutputStateWithTemplate(1, state, amount, savedDeadline, this));
+ }
+}

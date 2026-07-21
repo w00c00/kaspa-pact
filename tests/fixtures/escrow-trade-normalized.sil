@@ -1,0 +1,60 @@
+pragma silverscript ^0.1.0;
+
+contract EscrowTrade(pubkey buyerPubKey, pubkey sellerPubKey, int amount, int deadline) {
+ int state = 0;
+ int savedAmount = amount;
+ int savedDeadline = deadline;
+ int expiry = 0;
+
+ function keysValid() : bool {
+ return buyerPubKey != sellerPubKey;
+ }
+
+ function baseValid() : bool {
+ return amount > 0 && keysValid() && deadline > 0;
+ }
+
+ entrypoint function init(sig buyerSig) {
+ byte[34] buyerSPK = new ScriptPubKeyP2PK(buyerPubKey);
+ require(baseValid());
+ require(state == 0);
+ require(checkSig(buyerSig, buyerPubKey));
+ require(tx.inputs[this.activeInputIndex].value == amount);
+ require(tx.outputs[0].value == amount);
+ require(tx.outputs[0].scriptPubKey == byte[](buyerSPK));
+ require(tx.outputs[1].value == amount);
+
+ state = 1;
+ expiry = deadline;
+ validateOutputState(1, { state: state, savedAmount: savedAmount, savedDeadline: savedDeadline, expiry: expiry });
+ }
+
+ entrypoint function confirm(sig buyerSig) {
+ byte[34] sellerSPK = new ScriptPubKeyP2PK(sellerPubKey);
+ require(baseValid());
+ require(state == 1);
+ require(checkSig(buyerSig, buyerPubKey));
+ require(tx.outputs[0].value == amount);
+ require(tx.outputs[0].scriptPubKey == byte[](sellerSPK));
+ require(tx.outputs[1].value == amount);
+ require(tx.outputs[1].scriptPubKey == tx.inputs[this.activeInputIndex].scriptPubKey);
+
+ state = 2;
+ validateOutputState(1, { state: state, savedAmount: savedAmount, savedDeadline: savedDeadline, expiry: expiry });
+ }
+
+ entrypoint function refund(sig anySig) {
+ byte[34] buyerSPK = new ScriptPubKeyP2PK(buyerPubKey);
+ require(baseValid());
+ require(state == 1);
+ require(tx.time >= deadline);
+ require(checkSig(anySig, buyerPubKey) || checkSig(anySig, sellerPubKey));
+ require(tx.outputs[0].value == amount);
+ require(tx.outputs[0].scriptPubKey == byte[](buyerSPK));
+ require(tx.outputs[1].value == amount);
+ require(tx.outputs[1].scriptPubKey == tx.inputs[this.activeInputIndex].scriptPubKey);
+
+ state = 3;
+ validateOutputState(1, { state: state, savedAmount: savedAmount, savedDeadline: savedDeadline, expiry: expiry });
+ }
+}
